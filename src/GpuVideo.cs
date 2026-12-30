@@ -59,6 +59,12 @@ namespace WindowRecorder
         IntPtr shader, area, verdict, verdictView, answer;
         readonly Dictionary<IntPtr, IntPtr> pictures = new Dictionary<IntPtr, IntPtr>();
 
+        // Converting colours, see Shade.
+        bool cannotShade;
+        IntPtr painter, corner;
+        Native.RECT lastCorner;
+        readonly Dictionary<IntPtr, IntPtr[]> planes = new Dictionary<IntPtr, IntPtr[]>();
+
         public GpuVideo(IntPtr hwnd, int fps) { this.hwnd = hwnd; this.fps = fps; }
 
         public void Open(string path, bool audio)
@@ -129,8 +135,13 @@ namespace WindowRecorder
             Com.Check(Com.MFCreateVideoSampleAllocatorEx(ref iid, out allocator));
             Com.Call(allocator, 3, manager);
             Com.Check(Com.MFCreateAttributes(out a, 1));
-            Com.Set(a, "eacf97ad-065c-4408-bee3-fdcbfd128be2", 0x20 | 0x400); // render target + video encoder
-            Com.Call(allocator, 7, (IntPtr)4, (IntPtr)16, a, t);
+            Com.Set(a, "eacf97ad-065c-4408-bee3-fdcbfd128be2", 0x20 | 0x400 | 0x80); // render target + video encoder + shader output
+            if (Com.Try(allocator, 7, (IntPtr)4, (IntPtr)16, a, t) < 0)
+            {
+                cannotShade = true;
+                Com.Set(a, "eacf97ad-065c-4408-bee3-fdcbfd128be2", 0x20 | 0x400);
+                Com.Call(allocator, 7, (IntPtr)4, (IntPtr)16, a, t);
+            }
             Com.Release(ref a); Com.Release(ref t);
 
             if (audio)
@@ -227,7 +238,10 @@ namespace WindowRecorder
             if (waiting == null) return;
             bool changed = ReadVerdict();
             checksLeft = changed ? checksLeft - 1 : CheckEvery;
-            if (changed) Use(ending); else Keep();
+            if (changed) { Use(ending); return; }
+            // Redrawing the same picture is as calm as it gets: no need to look at it 60 times a second.
+            if (changesKnown && waitingTime - lastBig > CalmDown) SetRate(fps / 2);
+            Keep();
         }
 
         /// Makes the waiting frame the current picture.
@@ -240,9 +254,12 @@ namespace WindowRecorder
                 if (ending != null) ending(waitingTime);
                 Com.Release(ref last);
                 last = sample; lastSent = false;
+                Keep();
+                return true;
             }
-            Keep();
-            return sample != IntPtr.Zero;
+            // The encoder is stuck. This picture is lost, so nothing may be compared with it.
+            Drop(ref waiting); Drop(ref previous);
+            return false;
         }
 
         void SetRate(int perSecond)
@@ -320,17 +337,23 @@ namespace WindowRecorder
 
         void CreateComparer()
         {
-            IntPtr code, errors, view, made;
-            Com.Check(Com.D3DCompile(CompareShader, (IntPtr)CompareShader.Length, null, IntPtr.Zero, IntPtr.Zero, "main", "cs_5_0", 1 << 15, 0, out code, out errors));
-            Com.Release(ref errors);
-            try { Com.Call(device, 18, Com.BlobData(code), Com.BlobSize(code), IntPtr.Zero, (IntPtr)(&made)); }
-            finally { Com.Release(ref code); }
+            IntPtr view, made = Compile(CompareShader);
             area = Buffer16(2, 4, 0x10000, 0);          // written by us
             verdict = Buffer16(0, 0x80, 0, 0x20);       // written by the shader
             answer = Buffer16(3, 0, 0x20000, 0);        // read by us
             int* d = stackalloc int[6]; d[0] = 39; d[1] = 1; d[2] = 0; d[3] = 4; d[4] = 1; d[5] = 0;
             Com.Call(device, 8, verdict, (IntPtr)d, (IntPtr)(&view));
             verdictView = view; shader = made;
+        }
+
+        IntPtr Compile(string source)
+        {
+            IntPtr code, errors, made;
+            Com.Check(Com.D3DCompile(source, (IntPtr)source.Length, null, IntPtr.Zero, IntPtr.Zero, "main", "cs_5_0", 1 << 15, 0, out code, out errors));
+            Com.Release(ref errors);
+            try { Com.Call(device, 18, Com.BlobData(code), Com.BlobSize(code), IntPtr.Zero, (IntPtr)(&made)); }
+            finally { Com.Release(ref code); }
+            return made;
         }
 
         IntPtr Buffer16(int usage, int bind, int cpu, int misc)
@@ -361,26 +384,93 @@ namespace WindowRecorder
             return texture;
         }
 
+        // Full-range RGB to BT.709 16-235: brightness for every pixel, colour for every block of 2 x 2.
+        const string PaintShader = @"
+            Texture2D<float4> A : register(t0);
+            RWTexture2DArray<unorm float> Luma : register(u0); RWTexture2DArray<unorm float2> Chroma : register(u1);
+            cbuffer Area : register(b0) { uint4 area; };
+            float Y(float3 c) { return dot(c, float3(0.182586, 0.614231, 0.062007)) + 0.062745; }
+            [numthreads(8, 8, 1)] void main(uint3 i : SV_DispatchThreadID)
+            {
+                uint2 o = i.xy * 2;
+                if (any(o >= area.zw)) return;
+                int3 p = int3(o + area.xy, 0);
+                float3 a = A.Load(p).rgb, b = A.Load(p + int3(1, 0, 0)).rgb, c = A.Load(p + int3(0, 1, 0)).rgb, d = A.Load(p + int3(1, 1, 0)).rgb;
+                Luma[uint3(o, 0)] = Y(a); Luma[uint3(o + uint2(1, 0), 0)] = Y(b);
+                Luma[uint3(o + uint2(0, 1), 0)] = Y(c); Luma[uint3(o + uint2(1, 1), 0)] = Y(d);
+                float3 m = (a + b + c + d) / 4;
+                Chroma[uint3(i.xy, 0)] = float2(dot(m, float3(-0.100644, -0.338572, 0.439216)), dot(m, float3(0.439216, -0.398942, -0.040274))) + 0.501961;
+            }";
+
+        /// Converts the colours with a small shader, which costs the processor less than the video
+        /// processor does. Only for a window that still has the video's size: it cannot scale.
+        void Shade(Direct3D11CaptureFrame frame, Native.RECT src, IntPtr output, int slice, IntPtr key)
+        {
+            if (painter == IntPtr.Zero) { corner = Buffer16(2, 4, 0x10000, 0); painter = Compile(PaintShader); }
+            if (!src.Equals(lastCorner))
+            {
+                long* map = stackalloc long[2];
+                Com.Call(context, 14, corner, IntPtr.Zero, (IntPtr)4, IntPtr.Zero, (IntPtr)map);
+                int* a = (int*)map[0]; a[0] = src.L; a[1] = src.T; a[2] = Width; a[3] = Height;
+                Com.Try(context, 15, corner, IntPtr.Zero);
+                lastCorner = src;
+            }
+            IntPtr[] views;
+            if (!planes.TryGetValue(key, out views))
+            {
+                views = new IntPtr[2]; IntPtr v;
+                int* d = stackalloc int[6]; d[1] = 5; d[2] = 0; d[3] = slice; d[4] = 1; d[5] = 0;
+                d[0] = 61; Com.Call(device, 8, output, (IntPtr)d, (IntPtr)(&v)); views[0] = v;
+                d[0] = 49;
+                try { Com.Call(device, 8, output, (IntPtr)d, (IntPtr)(&v)); }
+                catch { Marshal.Release(views[0]); throw; }
+                views[1] = v;
+                planes[key] = views;
+            }
+            IntPtr input = Picture(frame), constants = corner;
+            IntPtr* o = stackalloc IntPtr[2]; o[0] = views[0]; o[1] = views[1];
+            Com.Try(context, 67, IntPtr.Zero, (IntPtr)1, (IntPtr)(&input));
+            Com.Try(context, 68, IntPtr.Zero, (IntPtr)2, (IntPtr)o, IntPtr.Zero);
+            Com.Try(context, 69, painter, IntPtr.Zero, IntPtr.Zero);
+            Com.Try(context, 71, IntPtr.Zero, (IntPtr)1, (IntPtr)(&constants));
+            Com.Try(context, 41, (IntPtr)((Width + 15) / 16), (IntPtr)((Height + 15) / 16), (IntPtr)1);
+            input = o[0] = o[1] = IntPtr.Zero;
+            Com.Try(context, 67, IntPtr.Zero, (IntPtr)1, (IntPtr)(&input));
+            Com.Try(context, 68, IntPtr.Zero, (IntPtr)2, (IntPtr)o, IntPtr.Zero);
+        }
+
         IntPtr Convert(Direct3D11CaptureFrame frame, Native.RECT src)
         {
             IntPtr sample = IntPtr.Zero, buffer = IntPtr.Zero, dxgi = IntPtr.Zero, output = IntPtr.Zero, input = IntPtr.Zero;
             for (int i = 0; ; i++) // all buffers busy means the encoder is briefly behind
             {
                 int hr = Com.Try(allocator, 6, (IntPtr)(&sample));
-                if (hr == AllocatorEmpty && i < 50) { Thread.Sleep(4); continue; }
+                if (hr == AllocatorEmpty && i < 500) { Thread.Sleep(4); continue; }
                 if (hr == AllocatorEmpty) return IntPtr.Zero;
                 Com.Check(hr);
                 break;
             }
             try
             {
-                if (processor == IntPtr.Zero) CreateProcessor();
                 Guid tex = new Guid("6f15aaf2-d208-4e89-9ab4-489535d34f9c");
                 Com.Call(sample, 40, IntPtr.Zero, (IntPtr)(&buffer));
                 dxgi = Com.Query(buffer, "e7174cfa-1c9e-48b1-8866-626226bfc258");
                 Com.Call(dxgi, 3, (IntPtr)(&tex), (IntPtr)(&output));
                 int slice = 0; Com.Call(dxgi, 4, (IntPtr)(&slice));
 
+                IntPtr key = (IntPtr)((long)output + slice); // texture arrays share one pointer
+                if (!cannotShade && (src.R - src.L & ~1) == Width && (src.B - src.T & ~1) == Height)
+                {
+                    try
+                    {
+                        Shade(frame, src, output, slice, key);
+                        Com.Call(buffer, 6, (IntPtr)(Width * Height * 3 / 2));
+                        return sample;
+                    }
+                    catch (Exception) { cannotShade = true; }
+                }
+
+                if (processor == IntPtr.Zero) CreateProcessor();
                 input = Texture(frame);
 
                 IntPtr inView, outView;
@@ -390,7 +480,6 @@ namespace WindowRecorder
                     Com.Call(videoDevice, 8, input, enumerator, (IntPtr)(&d), (IntPtr)(&inView));
                     inViews[input] = inView;
                 }
-                IntPtr key = (IntPtr)((long)output + slice); // texture arrays share one pointer
                 if (!outViews.TryGetValue(key, out outView))
                 {
                     var d = new OutView { Dimension = 2, Slice = slice, Count = 1 };
@@ -496,7 +585,8 @@ namespace WindowRecorder
             foreach (IntPtr v in inViews.Values) Marshal.Release(v);
             foreach (IntPtr v in outViews.Values) Marshal.Release(v);
             foreach (IntPtr v in pictures.Values) Marshal.Release(v);
-            inViews.Clear(); outViews.Clear(); pictures.Clear();
+            foreach (IntPtr[] p in planes.Values) foreach (IntPtr v in p) Marshal.Release(v);
+            inViews.Clear(); outViews.Clear(); pictures.Clear(); planes.Clear();
             Com.Release(ref processor); Com.Release(ref enumerator);
         }
 
@@ -505,6 +595,7 @@ namespace WindowRecorder
             StopCapture();
             DropProcessor();
             Com.Release(ref shader); Com.Release(ref area); Com.Release(ref verdict); Com.Release(ref verdictView); Com.Release(ref answer);
+            Com.Release(ref painter); Com.Release(ref corner);
             Com.Release(ref last); Com.Release(ref writer); Com.Release(ref allocator); Com.Release(ref manager);
             Com.Release(ref videoContext); Com.Release(ref videoDevice); Com.Release(ref context); Com.Release(ref device);
             if (item != null) { Marshal.ReleaseComObject(item); item = null; }
