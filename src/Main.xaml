@@ -1,0 +1,117 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Window Recorder" Width="920" Height="660" MinWidth="620" MinHeight="420" WindowStartupLocation="CenterScreen"
+        Background="#1B1D21" Foreground="#ECEDEF" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+  <Window.Resources>
+    <Style x:Key="Focus"><Setter Property="Control.Template"><Setter.Value><ControlTemplate>
+      <Rectangle Margin="-3" RadiusX="9" RadiusY="9" Stroke="#ECEDEF" StrokeThickness="2"/>
+    </ControlTemplate></Setter.Value></Setter></Style>
+
+    <Style TargetType="Button">
+      <Setter Property="Foreground" Value="#ECEDEF"/><Setter Property="Background" Value="#2A2D33"/>
+      <Setter Property="Padding" Value="14,8"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+        <Border x:Name="b" Background="{TemplateBinding Background}" CornerRadius="7" Padding="{TemplateBinding Padding}">
+          <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.85"/></Trigger>
+          <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.7"/></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter Property="Background" Value="#2A2D33"/><Setter Property="Foreground" Value="#8A8F98"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+
+    <Style TargetType="CheckBox">
+      <Setter Property="Foreground" Value="#ECEDEF"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Margin" Value="0,0,22,0"/>
+      <Setter Property="VerticalAlignment" Value="Center"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
+        <StackPanel Orientation="Horizontal" Background="Transparent">
+          <Border x:Name="t" Width="36" Height="20" CornerRadius="10" Background="#3A3E46">
+            <Ellipse x:Name="k" Width="14" Height="14" Fill="#B9BDC5" HorizontalAlignment="Left" Margin="3,0"/></Border>
+          <ContentPresenter Margin="9,0,0,0" VerticalAlignment="Center"/>
+        </StackPanel>
+        <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True">
+          <Setter TargetName="t" Property="Background" Value="#ECEDEF"/><Setter TargetName="k" Property="Fill" Value="#1B1D21"/>
+          <Setter TargetName="k" Property="HorizontalAlignment" Value="Right"/></Trigger></ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+
+    <Style TargetType="ScrollBar">
+      <Setter Property="Width" Value="10"/><Setter Property="MinWidth" Value="10"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
+        <Track x:Name="PART_Track" IsDirectionReversed="True"><Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb">
+          <Border x:Name="b" Background="#4A4F59" CornerRadius="3" Margin="2,0"/>
+          <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#6B717D"/></Trigger></ControlTemplate.Triggers>
+        </ControlTemplate></Thumb.Template></Thumb></Track.Thumb></Track>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+
+    <Style TargetType="ListBoxItem">
+      <Setter Property="Margin" Value="0,0,12,12"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+      <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+        <Border x:Name="b" CornerRadius="9" Background="#24272C" BorderBrush="#24272C" BorderThickness="2"><ContentPresenter/></Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#2D3037"/><Setter TargetName="b" Property="BorderBrush" Value="#2D3037"/></Trigger>
+          <Trigger Property="IsSelected" Value="True"><Setter TargetName="b" Property="Background" Value="#33262A"/><Setter TargetName="b" Property="BorderBrush" Value="#F0475B"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+  </Window.Resources>
+
+  <Grid>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+
+    <DockPanel Margin="24,20,24,16">
+      <Button x:Name="Folder" DockPanel.Dock="Right" Content="Open recordings"/>
+      <TextBlock Text="Choose a window to record" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"/>
+    </DockPanel>
+
+    <Border x:Name="Notice" Grid.Row="1" Margin="24,0,24,16" Padding="14,10" CornerRadius="9" Background="#2A2D33" Visibility="Collapsed">
+      <DockPanel>
+        <Button x:Name="NoticeClose" DockPanel.Dock="Right" Content="Dismiss" Background="Transparent" Padding="10,6"/>
+        <Button x:Name="NoticeShow" DockPanel.Dock="Right" Content="Show in folder" Background="#3A3E46" Padding="12,6" Margin="8,0,0,0"/>
+        <Button x:Name="NoticePlay" DockPanel.Dock="Right" Content="Play" Background="#3A3E46" Padding="12,6" Margin="12,0,0,0"/>
+        <TextBlock x:Name="NoticeText" VerticalAlignment="Center" TextWrapping="Wrap"/>
+      </DockPanel>
+    </Border>
+
+    <ListBox x:Name="List" Grid.Row="2" Margin="24,0,8,0" Background="Transparent" Foreground="#ECEDEF" BorderThickness="0" Padding="0"
+             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+      <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
+      <ListBox.ItemTemplate><DataTemplate>
+        <StackPanel Width="246" Margin="8">
+          <Border Height="138" CornerRadius="5" Background="#15171A">
+            <Grid>
+              <Image Source="{Binding Icon}" Width="40" Height="40" Visibility="{Binding IconVisibility}"/>
+              <Image Source="{Binding Thumb}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+            </Grid>
+          </Border>
+          <DockPanel Margin="2,9,2,2">
+            <Image Source="{Binding Icon}" Width="18" Height="18" Margin="0,0,8,0"/>
+            <TextBlock Text="{Binding Title}" ToolTip="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+          </DockPanel>
+        </StackPanel>
+      </DataTemplate></ListBox.ItemTemplate>
+    </ListBox>
+    <TextBlock x:Name="Empty" Grid.Row="2" Text="No open windows. Open the app you want to record and it will appear here."
+               Foreground="#A7ACB5" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+
+    <Border Grid.Row="3" Background="#212429" Padding="24,14">
+      <DockPanel>
+        <Button x:Name="Record" DockPanel.Dock="Right" Content="Record" Background="#D93047" Foreground="White" FontWeight="SemiBold"
+                Padding="26,11" IsEnabled="False" IsDefault="True"/>
+        <StackPanel>
+          <StackPanel Orientation="Horizontal">
+            <CheckBox x:Name="Sound" Content="PC sound" IsChecked="True"/>
+            <CheckBox x:Name="Mic" Content="Microphone"/>
+            <CheckBox x:Name="Smooth" Content="Up to 60 fps" IsChecked="True" ToolTip="Turn off for a lighter load (up to 30 fps). Small moving areas, like a webcam, will look less smooth."/>
+          </StackPanel>
+          <TextBlock x:Name="Hint" Foreground="#A7ACB5" FontSize="12.5" Margin="0,8,0,0" TextTrimming="CharacterEllipsis"/>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+  </Grid>
+</Window>
