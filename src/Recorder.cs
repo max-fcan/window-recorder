@@ -110,51 +110,63 @@ namespace WindowRecorder
             running = false;
             foreach (AudioTrack a in tracks) a.Finish(end);
             for (int i = 0; i < 300 && !tracks.TrueForAll(a => a.Done); i++) Thread.Sleep(10);
-            PumpAudio(1);
+            PumpAudio(1, true);
             endPicture((long)(end * 1e7) - step); // the file format needs one last short picture to end the previous one
             endPicture((long)(end * 1e7));
             video.Finish();
         }
 
-        double loudness = 1; // the limiter's current gain
+        const int LookAhead = 240; // frames, 5 ms
+        double loudness = 1;       // the limiter's current gain
+        int[] held = new int[0];   // sound not written yet, because a peak may follow it
 
         /// Two sources together can be too loud for the file. Cutting the peaks off would crackle, so the
-        /// volume dips smoothly around them instead: down over 5 ms, back up over 200 ms.
-        void Limit(int[] mix, int frames)
+        /// volume dips smoothly around them instead: down over 5 ms, back up over 200 ms. The last 5 ms are
+        /// held back until the sound after them is known.
+        int[] Limit(int[] more, bool last)
         {
             const double Max = 32000;
+            var mix = new int[held.Length + more.Length];
+            held.CopyTo(mix, 0); more.CopyTo(mix, held.Length);
+            int frames = mix.Length / 2, ready = last ? frames : Math.Max(0, frames - LookAhead);
             var gain = new double[frames];
             double next = 1;
             for (int i = frames - 1; i >= 0; i--)
             {
                 int peak = Math.Max(Math.Abs(mix[i * 2]), Math.Abs(mix[i * 2 + 1]));
-                gain[i] = next = Math.Min(peak > Max ? Max / peak : 1, next + 1 / 240.0);
+                gain[i] = next = Math.Min(peak > Max ? Max / peak : 1, next + 1.0 / LookAhead);
             }
-            for (int i = 0; i < frames; i++)
+            var done = new int[ready * 2];
+            for (int i = 0; i < ready; i++)
             {
                 loudness = Math.Min(gain[i], loudness + 1 / 9600.0);
-                if (loudness == 1) continue;
-                mix[i * 2] = (int)(mix[i * 2] * loudness); mix[i * 2 + 1] = (int)(mix[i * 2 + 1] * loudness);
+                done[i * 2] = (int)(mix[i * 2] * loudness); done[i * 2 + 1] = (int)(mix[i * 2 + 1] * loudness);
             }
+            held = new int[(frames - ready) * 2];
+            Array.Copy(mix, ready * 2, held, 0, held.Length);
+            return done;
         }
 
-        void PumpAudio(int atLeast)
+        void PumpAudio(int atLeast, bool last = false)
         {
             if (tracks.Count == 0) return;
             int n = int.MaxValue;
             foreach (AudioTrack a in tracks) n = Math.Min(n, a.Available);
-            if (n < atLeast) return;
-            for (; n > 0; )
+            if (n < atLeast && !last) return;
+            do
             {
                 int frames = Math.Min(n, 48000);
                 var mix = new int[frames * 2];
                 foreach (AudioTrack a in tracks) a.MixInto(mix, frames);
-                if (tracks.Count > 1) Limit(mix, frames);
-                var pcm = new byte[frames * 4];
+                n -= frames;
+                if (tracks.Count > 1) mix = Limit(mix, last && n == 0);
+                if (mix.Length == 0) continue;
+                var pcm = new byte[mix.Length * 2];
                 for (int i = 0; i < mix.Length; i++) { pcm[i * 2] = (byte)mix[i]; pcm[i * 2 + 1] = (byte)(mix[i] >> 8); }
                 video.WriteAudio(pcm, pcm.Length, audioWritten);
-                audioWritten += frames; n -= frames;
+                audioWritten += mix.Length / 2;
             }
+            while (n > 0);
         }
     }
 
