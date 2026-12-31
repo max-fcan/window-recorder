@@ -255,7 +255,7 @@ namespace WindowRecorder
             double gap = at - expected;
             expected = at + frames / (double)Rate;
             double late = at - written / (double)Rate; // how far this track lags behind the clock
-            if (gap > 0.008 && late > 0.008 || late > 0.05) { PadTo(at); drift = 0; } // silence, or a lost packet
+            if (gap > 0.008 && late > 0.008 || late > 0.05) { PadTo(at); FadeIn(b, frames); drift = 0; } // silence, or a lost packet
             else if (late < -0.05) return;                                  // already filled with silence
             else
             {
@@ -266,6 +266,17 @@ namespace WindowRecorder
                 if (change != 0 && frames > 100) { b = Stretch(b, frames, frames + change); frames += change; drift -= change / (double)Rate; }
             }
             Add(b, frames);
+        }
+
+        /// Sound that follows a gap starts over 1 ms, so it does not click.
+        static void FadeIn(byte[] b, int frames)
+        {
+            int n = Math.Min(frames, Rate / 1000);
+            for (int i = 0; i < n * 2; i++)
+            {
+                int v = BitConverter.ToInt16(b, i * 2) * (i / 2) / n;
+                b[i * 2] = (byte)v; b[i * 2 + 1] = (byte)(v >> 8);
+            }
         }
 
         static byte[] Stretch(byte[] b, int from, int to)

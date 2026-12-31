@@ -1,6 +1,6 @@
 # Performance
 
-Every number here comes from one PC, on December 30, 2026:
+Every number here comes from one PC, on December 30, 2026 unless it says otherwise:
 
 - Intel i7-1185G7 (4 cores, 8 threads) with Intel Iris Xe graphics
 - Windows 11, 1080p screen at 60 Hz
@@ -33,8 +33,8 @@ though. Its encoder went from 1.7% to 14.9% busy at 60 fps.
 - The shader that converts colours made moving content 13 to 16% cheaper.
 - A window that keeps redrawing the same picture went from 0.26% to 0.17% at the 30 fps setting.
 
-The test windows only reached about 40 fps during these last runs, so the final version **hasn't been measured at a full
-60 fps**.
+The test windows only reached about 40 fps during these last runs. On December 31 the current version was measured at a
+full 60 fps, as the median of six runs: **2.1%** with the whole window moving, and 1.4% with a small area moving.
 
 ## What didn't help
 

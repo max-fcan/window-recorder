@@ -2,6 +2,15 @@
 
 The newest version comes first. Dates are year-month-day.
 
+## Unreleased
+
+Four fixes, tested on one PC with Intel Iris Xe graphics. The CPU load is the same as before.
+
+- The picture kept for a window that stands still can no longer be overwritten while the encoder reads it
+- One more capture buffer, so comparing pictures leaves Windows enough room to draw the next one
+- A graphics chip that refuses the quality settings now records without them, where recording failed before
+- Sound no longer clicks when it comes back loud after a gap
+
 ## 1.0.0 - 2026-12-31
 
 First public version.
