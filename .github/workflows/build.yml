@@ -1,32 +1,20 @@
-name: Trial
-on: push
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   build:
+    # Building needs the capture features described in Windows 24H2 or newer.
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v5
-        with: { fetch-depth: 0 }
-      - name: Main version
-        id: main
-        continue-on-error: true
-        shell: powershell
-        run: |
-          git worktree add C:\m 0e06348e227142b7126a1ed733623fd8068c64f5
-          cd C:\m
-          powershell -ExecutionPolicy Bypass -File .\install.ps1
-          if ($LASTEXITCODE) { exit 1 }
-          (Get-Item '.\Window Recorder.exe').VersionInfo | Format-List FileVersion, ProductName
-          $p = Start-Process '.\Window Recorder.exe' -PassThru
-          Start-Sleep 8; $p.Refresh()
-          "Running: $(-not $p.HasExited)  Title: $($p.MainWindowTitle)"
-          if ($p.HasExited) { exit 1 } else { $p.Kill() }
-          powershell -ExecutionPolicy Bypass -File .\install.ps1 -Uninstall
-      - name: Fixes branch
-        id: fixes
-        continue-on-error: true
+      - name: Build
         shell: powershell
         run: .\build.ps1
-      - name: Result
-        run: echo "main=${{ steps.main.outcome }} fixes=${{ steps.fixes.outcome }}"
