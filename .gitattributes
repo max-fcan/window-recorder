@@ -1,0 +1,3 @@
+# Line endings are LF in the repository and follow each PC's own setting outside it.
+* text=auto
+*.ps1 text eol=crlf
