@@ -51,6 +51,7 @@ namespace WindowRecorder
 
         // Comparing pictures, see TakeFrame.
         const int CheckEvery = 16;
+        const int Buffers = 4; // two can be held while comparing, which leaves Windows two to draw into
         Direct3D11CaptureFrame previous, waiting;
         Native.RECT previousSrc, waitingSrc;
         long waitingTime;
@@ -98,7 +99,7 @@ namespace WindowRecorder
             poolSize.Width = Math.Max(poolSize.Width, Native.GetSystemMetrics(0) + 32);
             poolSize.Height = Math.Max(poolSize.Height, Native.GetSystemMetrics(1) + 32);
 
-            pool = Direct3D11CaptureFramePool.CreateFreeThreaded(rtDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 3, poolSize);
+            pool = Direct3D11CaptureFramePool.CreateFreeThreaded(rtDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, Buffers, poolSize);
             pool.FrameArrived += delegate { FrameReady.Set(); };
             session = pool.CreateCaptureSession(item);
             try { session.IsBorderRequired = false; } catch (Exception) { }                             // Windows 11
@@ -128,7 +129,8 @@ namespace WindowRecorder
             Com.Set(enc, "1c0608e9-370c-4710-8a58-cb6181c42423", 3);        // constant quality
             Com.Set(enc, "fcbf57a3-7ea5-4b0c-9644-69b40c39c391", 70);
             Com.Set(enc, "95f31b26-95a4-41aa-9303-246a7fc6eef1", fps * 2);  // key frame spacing
-            Com.Call(writer, 4, (IntPtr)videoStream, t, enc);
+            // An encoder that refuses these settings still records, at the bit rate set above.
+            if (Com.Try(writer, 4, (IntPtr)videoStream, t, enc) < 0) Com.Call(writer, 4, (IntPtr)videoStream, t, IntPtr.Zero);
             Com.Release(ref enc);
 
             Guid iid = new Guid("545b3a48-3283-4f62-866f-a62d8f598f9f");
@@ -215,7 +217,7 @@ namespace WindowRecorder
                     poolSize.Width = Math.Max(size.Width, poolSize.Width); poolSize.Height = Math.Max(size.Height, poolSize.Height);
                     Drop(ref previous);
                     DropProcessor();
-                    pool.Recreate(rtDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 3, poolSize);
+                    pool.Recreate(rtDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, Buffers, poolSize);
                 }
                 return false;
             }
@@ -540,6 +542,8 @@ namespace WindowRecorder
                 Com.Check(Com.MFCreateSample(out s));
                 Com.Call(last, 40, IntPtr.Zero, (IntPtr)(&b));
                 Com.Call(s, 42, b);
+                // The repeat only borrows the picture. Holding on to the original keeps its memory from being reused too early.
+                Com.SetObject(s, "5d1f0c6e-3b52-4c0e-9a57-7e2b8f64c1d3", last);
             }
             else { s = last; Marshal.AddRef(s); }
             try
