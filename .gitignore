@@ -1,1 +1,7 @@
+# Build output
 *.exe
+*.pdb
+
+# Editors
+.vs/
+.vscode/
